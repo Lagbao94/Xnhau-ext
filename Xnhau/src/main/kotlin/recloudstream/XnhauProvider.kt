@@ -73,17 +73,19 @@ class XnhauProvider : MainAPI() {
     // <div class="item"><a href=".../video/<id>/<slug>/" title="...">
     //   <img class="thumb lazy-load" data-original=".../320x180/4.jpg" alt="...">
     private fun Element.toSearch(b: String): SearchResponse? {
-        val a = selectFirst("a[href*=/video/]") ?: return null
+        val a: Element = selectFirst("a[href*=/video/]") ?: return null
         val href = a.attr("href").ifBlank { return null }
-        val img = selectFirst("img.thumb, img")
-        val title = a.attr("title")
+        // Ghi rõ kiểu Element? để kiểu suy luận không mang chú thích @Nullable của jspecify
+        val img: Element? = selectFirst("img.thumb, img")
+        val title: String = a.attr("title")
             .ifBlank { img?.attr("alt").orEmpty() }
             .ifBlank { selectFirst(".title")?.text().orEmpty() }
             .trim()
-        val poster = img?.let {
-            it.attr("data-original").ifBlank { it.attr("data-webp") }
-                .ifBlank { it.attr("data-src") }
-                .ifBlank { it.attr("src").takeIf { s -> !s.startsWith("data:") }.orEmpty() }
+        var poster: String? = null
+        if (img != null) {
+            poster = img.attr("data-original").ifBlank { img.attr("data-webp") }
+                .ifBlank { img.attr("data-src") }
+                .ifBlank { img.attr("src").takeIf { s -> !s.startsWith("data:") }.orEmpty() }
         }
         return newMovieSearchResponse(title.ifBlank { "Video" }, fixUrl(href), TvType.NSFW) {
             this.posterUrl = poster?.takeIf { it.isNotBlank() }
