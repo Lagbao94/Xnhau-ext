@@ -1,0 +1,8 @@
+{
+  "name": "Xnhau Repo",
+  "description": "Xnhau plugin (build từ source)",
+  "manifestVersion": 1,
+  "pluginLists": [
+    "https://raw.githubusercontent.com/Lagbao94/Xnhau-ext/builds/plugins.json"
+  ]
+}
