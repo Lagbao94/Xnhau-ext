@@ -1,0 +1,42 @@
+[
+    {
+        "url": "https://raw.githubusercontent.com/Lagbao94/Xnhau-ext/builds/CsBackup.cs3",
+        "status": 1,
+        "version": 1,
+        "name": "CsBackup",
+        "internalName": "CsBackup",
+        "authors": [
+            "Lagbao94"
+        ],
+        "description": "Sao l\u01b0u to\u00e0n b\u1ed9 plugin (.cs3) \u0111\u00e3 c\u00e0i l\u00ean m\u1ed9t repo GitHub",
+        "fileSize": 16487,
+        "repositoryUrl": "https://github.com/Lagbao94/Xnhau-ext",
+        "language": "vi",
+        "tvTypes": [
+            "Others"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=github.com&sz=256",
+        "apiVersion": 1,
+        "fileHash": "sha256-48bb68597425b3ccf9d9fa9c59403e399e1a3445b6f68adaf520250f2b4644e3"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/Lagbao94/Xnhau-ext/builds/Xnhau.cs3",
+        "status": 1,
+        "version": 8,
+        "name": "Xnhau",
+        "internalName": "Xnhau",
+        "authors": [
+            "Lagbao94"
+        ],
+        "description": "xNhau (\u0111\u1ecdc link c\u00f3 v-acctoken t\u1eeb trang)",
+        "fileSize": 40758,
+        "repositoryUrl": "https://github.com/Lagbao94/Xnhau-ext",
+        "language": "vi",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=xnhau.plus&sz=256",
+        "apiVersion": 1,
+        "fileHash": "sha256-5deed82a2ec7731bb04f4359df196aeea9ca2a69590d2ad8145b4207dbcfd784"
+    }
+]
