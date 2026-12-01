@@ -9,8 +9,12 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
-import com.lagradost.cloudstream3.utils.Coroutines.runOnMainThread
+import android.os.Handler
+import android.os.Looper
+import kotlin.concurrent.thread
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.startCoroutine
 
 /** Hộp thoại "Tài khoản xNhau" mở từ nút ⚙ của plugin trong CloudStream. */
 object XnhauSettings {
@@ -25,6 +29,20 @@ object XnhauSettings {
         !prefs.getString(KEY_COOKIE, "").isNullOrBlank() -> "Trạng thái: dùng cookie đã dán. Bấm Kiểm tra để xác nhận."
         !prefs.getString(KEY_USER, "").isNullOrBlank() -> "Trạng thái: có tài khoản, chưa đăng nhập. Bấm Kiểm tra."
         else -> "Trạng thái: chưa đăng nhập (chỉ có 480p/720p)."
+    }
+
+    /**
+     * Chạy một hàm suspend ở luồng nền rồi trả kết quả về luồng giao diện.
+     * Chỉ dùng thư viện chuẩn Kotlin (không cần kotlinx.coroutines lúc biên dịch).
+     */
+    private fun runInBackground(work: suspend () -> String, onDone: (String) -> Unit) {
+        val main = Handler(Looper.getMainLooper())
+        thread {
+            work.startCoroutine(Continuation(EmptyCoroutineContext) { result ->
+                val msg = result.getOrElse { e -> "❌ Lỗi: ${e.message}" }
+                main.post { onDone(msg) }
+            })
+        }
     }
 
     fun show(ctx: Context, prefs: SharedPreferences) {
@@ -97,25 +115,22 @@ object XnhauSettings {
             checkBtn.isEnabled = false
             val usePassword = user.text.isNotBlank() && pass.text.isNotEmpty()
             status.text = if (usePassword) "Đang đăng nhập..." else "Đang kiểm tra cookie..."
-            ioSafe {
-                val msg = try {
-                    if (usePassword) {
-                        XnhauAuth.login(force = true).let { (if (it.ok) "✅ " else "❌ ") + it.message }
-                    } else if (cookie.text.isNotBlank()) {
-                        val st = XnhauAuth.check()
-                        if (st.loggedIn) "✅ Cookie hợp lệ" + (st.user?.let { ": $it" } ?: "") + "."
-                        else "❌ Cookie không hợp lệ hoặc đã hết hạn. Lấy lại cookie mới từ trình duyệt."
-                    } else {
-                        "Nhập tài khoản hoặc dán cookie trước khi kiểm tra."
-                    }
-                } catch (e: Exception) {
-                    "❌ Lỗi: ${e.message}"
+            val hasCookie = cookie.text.isNotBlank()
+            runInBackground(work = {
+                if (usePassword) {
+                    val r = XnhauAuth.login(force = true)
+                    (if (r.ok) "✅ " else "❌ ") + r.message
+                } else if (hasCookie) {
+                    val st = XnhauAuth.check()
+                    if (st.loggedIn) "✅ Cookie hợp lệ" + (st.user?.let { u -> ": $u" } ?: "") + "."
+                    else "❌ Cookie không hợp lệ hoặc đã hết hạn. Lấy lại cookie mới từ trình duyệt."
+                } else {
+                    "Nhập tài khoản hoặc dán cookie trước khi kiểm tra."
                 }
-                runOnMainThread {
-                    status.text = msg
-                    checkBtn.isEnabled = true
-                }
-            }
+            }, onDone = { msg ->
+                status.text = msg
+                checkBtn.isEnabled = true
+            })
         }
     }
 }
