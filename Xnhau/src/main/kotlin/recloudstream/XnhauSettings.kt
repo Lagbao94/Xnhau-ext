@@ -52,6 +52,11 @@ object XnhauSettings {
             text = savedStatus(prefs)
             setPadding(0, 0, 0, pad / 2)
         }
+        val webLogin = Button(ctx).apply { text = "Đăng nhập bằng trình duyệt (khuyên dùng)" }
+        val pwNote = TextView(ctx).apply {
+            text = "Đăng nhập bằng mật khẩu (không dùng được khi site bật xác minh Cloudflare):"
+            setPadding(0, pad, 0, 0)
+        }
         val user = EditText(ctx).apply {
             hint = "Tên đăng nhập hoặc e-mail"
             setSingleLine(true)
@@ -65,7 +70,7 @@ object XnhauSettings {
             setText(prefs.getString(KEY_PASS, ""))
         }
         val note = TextView(ctx).apply {
-            text = "Hoặc dán cookie đăng nhập từ trình duyệt (khi đăng nhập bằng mật khẩu bị lỗi/captcha):"
+            text = "Cookie đăng nhập (tự điền khi đăng nhập bằng trình duyệt, hoặc dán từ máy tính):"
             setPadding(0, pad, 0, 0)
         }
         val cookie = EditText(ctx).apply {
@@ -81,7 +86,8 @@ object XnhauSettings {
         val layout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad / 2, pad, 0)
-            addView(status); addView(user); addView(pass); addView(note); addView(cookie); addView(logout)
+            addView(status); addView(webLogin); addView(pwNote); addView(user); addView(pass)
+            addView(note); addView(cookie); addView(logout)
         }
 
         fun save() {
@@ -110,10 +116,30 @@ object XnhauSettings {
         }
 
         val checkBtn = dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+
+        fun checkCookie() {
+            status.text = "Đang kiểm tra phiên đăng nhập..."
+            runInBackground(work = {
+                val st = XnhauAuth.check()
+                if (st.loggedIn) "✅ Đăng nhập thành công" + (st.user?.let { u -> ": $u" } ?: "") + "."
+                else "❌ Cookie không hợp lệ hoặc đã hết hạn. Thử đăng nhập lại."
+            }, onDone = { msg -> status.text = msg })
+        }
+
+        webLogin.setOnClickListener {
+            XnhauWebLogin.show(ctx) { origin, c ->
+                XnhauAuth.baseUrl = origin
+                cookie.setText(c)
+                // Đăng nhập bằng trình duyệt: không cần mật khẩu nữa
+                pass.setText("")
+                save()
+                checkCookie()
+            }
+        }
         checkBtn.setOnClickListener {
             save()
             checkBtn.isEnabled = false
-            val usePassword = user.text.isNotBlank() && pass.text.isNotEmpty()
+            val usePassword = cookie.text.isBlank() && user.text.isNotBlank() && pass.text.isNotEmpty()
             status.text = if (usePassword) "Đang đăng nhập..." else "Đang kiểm tra cookie..."
             val hasCookie = cookie.text.isNotBlank()
             runInBackground(work = {

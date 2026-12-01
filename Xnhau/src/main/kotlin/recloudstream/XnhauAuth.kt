@@ -180,9 +180,10 @@ object XnhauAuth {
                 val errors = Regex(""""message"\s*:\s*"([^"]+)"""").findAll(body)
                     .map { it.groupValues[1] }.distinct().toList()
                 val msg = when {
-                    errors.isNotEmpty() -> "Site báo: " + errors.joinToString("; ")
+                    errors.isNotEmpty() -> "Site báo: " + errors.joinToString("; ") +
+                        ". Nếu báo ô bắt buộc thì đó là ô xác minh Cloudflare: hãy dùng \"Đăng nhập bằng trình duyệt\"."
                     hasCaptcha || body.contains("captcha", ignoreCase = true) ->
-                        "Site yêu cầu captcha, plugin không vượt được. Hãy dùng cách dán cookie."
+                        "Site yêu cầu xác minh Cloudflare, plugin không tự vượt được. Hãy dùng \"Đăng nhập bằng trình duyệt\"."
                     else -> "Đăng nhập không thành công (HTTP ${res.code}). Kiểm tra lại tên/mật khẩu, hoặc dùng cookie."
                 }
                 LoginResult(false, msg)

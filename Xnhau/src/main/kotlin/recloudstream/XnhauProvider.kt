@@ -25,6 +25,7 @@ class XnhauProvider : MainAPI() {
 
     // Thêm domain mới lên ĐẦU danh sách khi site đổi.
     private val candidateDomains = listOf(
+        "https://xnhau.ski",
         "https://xnhau.plus",
         "https://xnhau.moda",
         "https://xnhau.meme",
@@ -44,14 +45,18 @@ class XnhauProvider : MainAPI() {
     private suspend fun base(): String {
         if (resolved) return mainUrl
         for (d in candidateDomains) {
-            val ok = runCatching {
-                app.get(d, headers = mapOf("User-Agent" to ua), timeout = 8L).isSuccessful
-            }.getOrDefault(false)
-            if (ok) {
-                mainUrl = d
-                XnhauAuth.baseUrl = d
+            // Domain cũ thường chuyển hướng sang domain mới: lấy domain THẬT sau chuyển hướng,
+            // để cookie đăng nhập (gắn theo domain) luôn khớp.
+            val finalOrigin = runCatching {
+                val r = app.get(d, headers = mapOf("User-Agent" to ua), timeout = 8L)
+                if (r.isSuccessful) Regex("""^https?://[^/]+""").find(r.url)?.value ?: d else null
+            }.getOrNull()
+            if (finalOrigin != null) {
+                mainUrl = finalOrigin
+                XnhauAuth.baseUrl = finalOrigin
                 resolved = true
-                return d
+                Log.d(TAG, "domain: $d -> $finalOrigin")
+                return finalOrigin
             }
         }
         return mainUrl

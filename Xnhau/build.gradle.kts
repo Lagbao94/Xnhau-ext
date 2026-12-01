@@ -1,5 +1,5 @@
 // Số nguyên, tăng mỗi lần phát hành để CloudStream báo có bản cập nhật
-version = 7
+version = 8
 
 cloudstream {
     description = "xNhau (đọc link có v-acctoken từ trang)"
