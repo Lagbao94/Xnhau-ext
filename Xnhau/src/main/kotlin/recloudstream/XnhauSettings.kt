@@ -4,10 +4,13 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.SharedPreferences
 import android.text.InputType
+import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
+import com.lagradost.cloudstream3.utils.Coroutines.runOnMainThread
 
 /** Hộp thoại "Tài khoản xNhau" mở từ nút ⚙ của plugin trong CloudStream. */
 object XnhauSettings {
@@ -17,16 +20,18 @@ object XnhauSettings {
     const val KEY_COOKIE = "cookie"    // cookie người dùng tự dán
     const val KEY_SESSION = "session"  // cookie phiên plugin tự lưu sau khi đăng nhập
 
-    fun show(ctx: Context, prefs: SharedPreferences, onChanged: () -> Unit) {
+    private fun savedStatus(prefs: SharedPreferences) = when {
+        !prefs.getString(KEY_SESSION, "").isNullOrBlank() -> "Trạng thái: đã lưu phiên. Bấm Kiểm tra để xác nhận."
+        !prefs.getString(KEY_COOKIE, "").isNullOrBlank() -> "Trạng thái: dùng cookie đã dán. Bấm Kiểm tra để xác nhận."
+        !prefs.getString(KEY_USER, "").isNullOrBlank() -> "Trạng thái: có tài khoản, chưa đăng nhập. Bấm Kiểm tra."
+        else -> "Trạng thái: chưa đăng nhập (chỉ có 480p/720p)."
+    }
+
+    fun show(ctx: Context, prefs: SharedPreferences) {
         val pad = (16 * ctx.resources.displayMetrics.density).toInt()
 
         val status = TextView(ctx).apply {
-            text = when {
-                !prefs.getString(KEY_SESSION, "").isNullOrBlank() -> "Trạng thái: đã có phiên đăng nhập."
-                !prefs.getString(KEY_COOKIE, "").isNullOrBlank() -> "Trạng thái: dùng cookie đã dán."
-                !prefs.getString(KEY_USER, "").isNullOrBlank() -> "Trạng thái: sẽ đăng nhập khi phát video."
-                else -> "Trạng thái: chưa đăng nhập (chỉ có 480p/720p)."
-            }
+            text = savedStatus(prefs)
             setPadding(0, 0, 0, pad / 2)
         }
         val user = EditText(ctx).apply {
@@ -42,7 +47,7 @@ object XnhauSettings {
             setText(prefs.getString(KEY_PASS, ""))
         }
         val note = TextView(ctx).apply {
-            text = "Hoặc dán cookie đăng nhập từ trình duyệt (dùng khi đăng nhập bằng mật khẩu bị lỗi/captcha):"
+            text = "Hoặc dán cookie đăng nhập từ trình duyệt (khi đăng nhập bằng mật khẩu bị lỗi/captcha):"
             setPadding(0, pad, 0, 0)
         }
         val cookie = EditText(ctx).apply {
@@ -53,30 +58,64 @@ object XnhauSettings {
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             setText(prefs.getString(KEY_COOKIE, ""))
         }
+        val logout = Button(ctx).apply { text = "Đăng xuất / xoá tài khoản" }
 
         val layout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad / 2, pad, 0)
-            addView(status); addView(user); addView(pass); addView(note); addView(cookie)
+            addView(status); addView(user); addView(pass); addView(note); addView(cookie); addView(logout)
         }
 
-        AlertDialog.Builder(ctx)
+        fun save() {
+            prefs.edit()
+                .putString(KEY_USER, user.text.toString().trim())
+                .putString(KEY_PASS, pass.text.toString())
+                .putString(KEY_COOKIE, cookie.text.toString().trim())
+                .remove(KEY_SESSION)
+                .apply()
+            XnhauAuth.settingsChanged()
+        }
+
+        val dialog = AlertDialog.Builder(ctx)
             .setTitle("Tài khoản xNhau")
             .setView(ScrollView(ctx).apply { addView(layout) })
-            .setPositiveButton("Lưu") { _, _ ->
-                prefs.edit()
-                    .putString(KEY_USER, user.text.toString().trim())
-                    .putString(KEY_PASS, pass.text.toString())
-                    .putString(KEY_COOKIE, cookie.text.toString().trim())
-                    .remove(KEY_SESSION) // bắt đăng nhập lại bằng thông tin mới
-                    .apply()
-                onChanged()
-            }
-            .setNeutralButton("Đăng xuất") { _, _ ->
-                prefs.edit().clear().apply()
-                onChanged()
-            }
-            .setNegativeButton("Huỷ", null)
+            .setPositiveButton("Lưu") { _, _ -> save() }
+            .setNeutralButton("Kiểm tra", null) // gán xử lý sau show() để hộp thoại không tự đóng
+            .setNegativeButton("Đóng", null)
             .show()
+
+        logout.setOnClickListener {
+            prefs.edit().clear().apply()
+            XnhauAuth.settingsChanged()
+            user.setText(""); pass.setText(""); cookie.setText("")
+            status.text = "Đã đăng xuất. " + savedStatus(prefs)
+        }
+
+        val checkBtn = dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+        checkBtn.setOnClickListener {
+            save()
+            checkBtn.isEnabled = false
+            val usePassword = user.text.isNotBlank() && pass.text.isNotEmpty()
+            status.text = if (usePassword) "Đang đăng nhập..." else "Đang kiểm tra cookie..."
+            ioSafe {
+                val msg = try {
+                    if (usePassword) {
+                        XnhauAuth.login(force = true).let { (if (it.ok) "✅ " else "❌ ") + it.message }
+                    } else if (cookie.text.isNotBlank()) {
+                        val st = XnhauAuth.check()
+                        if (st.loggedIn) "✅ Cookie hợp lệ" + (st.user?.let { ": $it" } ?: "") + "."
+                        else "❌ Cookie không hợp lệ hoặc đã hết hạn. Lấy lại cookie mới từ trình duyệt."
+                    } else {
+                        "Nhập tài khoản hoặc dán cookie trước khi kiểm tra."
+                    }
+                } catch (e: Exception) {
+                    "❌ Lỗi: ${e.message}"
+                }
+                runOnMainThread {
+                    status.text = msg
+                    checkBtn.isEnabled = true
+                }
+            }
+        }
     }
 }

@@ -1,6 +1,5 @@
 package recloudstream
 
-import android.content.SharedPreferences
 import android.util.Log
 import com.lagradost.cloudstream3.*
 import com.lagradost.cloudstream3.utils.*
@@ -35,110 +34,12 @@ class XnhauProvider : MainAPI() {
         "https://xnhau.tech",
     )
 
-    private val ua =
-        "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 " +
-            "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
-
-    companion object {
-        private const val TAG = "Xnhau_debug"
-        var prefs: SharedPreferences? = null
-
-        @Volatile
-        private var settingsVersion = 0
-        fun settingsChanged() { settingsVersion++ }
-    }
+    private val ua = XnhauAuth.UA
+    private val TAG = XnhauAuth.TAG
+    private fun headers() = XnhauAuth.headers()
 
     @Volatile
     private var resolved = false
-
-    // ---------- Tài khoản / cookie ----------
-    private val jar = java.util.concurrent.ConcurrentHashMap<String, String>()
-    private var jarVersion = -1
-    private var lastLoginAttempt = 0L
-
-    private fun parseCookies(raw: String?) {
-        raw?.split(';')?.forEach { part ->
-            val i = part.indexOf('=')
-            if (i > 0) {
-                val k = part.substring(0, i).trim()
-                val v = part.substring(i + 1).trim()
-                if (k.isNotEmpty() && k.lowercase() !in setOf("path", "domain", "expires", "max-age")) jar[k] = v
-            }
-        }
-    }
-
-    // Nạp lại cookie từ cài đặt khi người dùng vừa bấm Lưu/Đăng xuất.
-    private fun syncJar() {
-        if (jarVersion == settingsVersion) return
-        jarVersion = settingsVersion
-        jar.clear()
-        lastLoginAttempt = 0L
-        val p = prefs ?: return
-        parseCookies(p.getString(XnhauSettings.KEY_COOKIE, ""))
-        parseCookies(p.getString(XnhauSettings.KEY_SESSION, ""))
-    }
-
-    private fun cookieHeader(): String = jar.entries.joinToString("; ") { "${it.key}=${it.value}" }
-
-    private fun headers(): Map<String, String> {
-        syncJar()
-        val c = cookieHeader()
-        return if (c.isEmpty()) mapOf("User-Agent" to ua) else mapOf("User-Agent" to ua, "Cookie" to c)
-    }
-
-    private fun absorb(cookies: Map<String, String>) {
-        if (cookies.isEmpty()) return
-        jar.putAll(cookies)
-        prefs?.edit()?.putString(XnhauSettings.KEY_SESSION, cookieHeader())?.apply()
-    }
-
-    private fun hasCredentials(): Boolean {
-        val p = prefs ?: return false
-        return !p.getString(XnhauSettings.KEY_USER, "").isNullOrBlank() &&
-            !p.getString(XnhauSettings.KEY_PASS, "").isNullOrBlank()
-    }
-
-    // Trang của khách có data-member="0" và menu .xnhd-guest; đã đăng nhập thì data-member khác 0.
-    private fun isGuest(html: String) =
-        html.contains("data-member=\"0\"") || html.contains("class=\"xnhd-guest\"")
-
-    /**
-     * Đăng nhập bằng form chuẩn của KVS (nền tảng site đang dùng).
-     * CHƯA KIỂM CHỨNG tên trường; nếu site đòi captcha thì sẽ thất bại -> dùng cách dán cookie.
-     * Giới hạn 1 lần / 10 phút để không bị khoá vì thử sai nhiều lần.
-     */
-    private suspend fun login(b: String): Boolean {
-        val p = prefs ?: return false
-        val now = System.currentTimeMillis()
-        if (now - lastLoginAttempt < 10 * 60 * 1000L) return false
-        lastLoginAttempt = now
-        val user = p.getString(XnhauSettings.KEY_USER, "").orEmpty().trim()
-        val pass = p.getString(XnhauSettings.KEY_PASS, "").orEmpty()
-        return runCatching {
-            absorb(app.get("$b/login/", headers = headers(), referer = "$b/").cookies)
-            val res = app.post(
-                "$b/login/",
-                headers = headers() + mapOf("X-Requested-With" to "XMLHttpRequest"),
-                referer = "$b/",
-                data = mapOf(
-                    "username" to user,
-                    "pass" to pass,
-                    "remember_me" to "1",
-                    "action" to "login",
-                    "email_link" to "$b/email/",
-                    "format" to "json",
-                    "mode" to "async",
-                )
-            )
-            absorb(res.cookies)
-            val body = res.text
-            Log.d(TAG, "login code=${res.code} cookies=${res.cookies.keys} body=${body.take(300)}")
-            body.contains("success")
-        }.getOrElse {
-            Log.d(TAG, "login error: ${it.message}")
-            false
-        }
-    }
 
     private suspend fun base(): String {
         if (resolved) return mainUrl
@@ -148,6 +49,7 @@ class XnhauProvider : MainAPI() {
             }.getOrDefault(false)
             if (ok) {
                 mainUrl = d
+                XnhauAuth.baseUrl = d
                 resolved = true
                 return d
             }
@@ -244,20 +146,24 @@ class XnhauProvider : MainAPI() {
         val pageUrl = rebase(data)
         // Luôn tải lại trang: token v-acctoken chỉ sống vài giờ.
         var res = app.get(pageUrl, referer = "$b/", headers = headers())
-        absorb(res.cookies)
+        XnhauAuth.absorb(res.cookies)
         var html = res.text
 
         // Có tài khoản nhưng trang vẫn ở chế độ khách -> đăng nhập rồi tải lại (để có 1080p).
-        if (isGuest(html) && hasCredentials() && login(b)) {
-            res = app.get(pageUrl, referer = "$b/", headers = headers())
-            absorb(res.cookies)
-            html = res.text
+        if (XnhauAuth.isGuest(html) && XnhauAuth.hasCredentials()) {
+            val r = XnhauAuth.login()
+            Log.d(TAG, "auto login: ${r.message}")
+            if (r.ok) {
+                res = app.get(pageUrl, referer = "$b/", headers = headers())
+                XnhauAuth.absorb(res.cookies)
+                html = res.text
+            }
         }
 
         // Cookie phiên (gồm cookie đăng nhập) đi kèm trình phát: link 1080p có thể kiểm tra phiên.
         val playHeaders = headers()
 
-        Log.d(TAG, "page=$pageUrl len=${html.length} xnConf=${"xnConf" in html} guest=${isGuest(html)} cookies=${jar.keys}")
+        Log.d(TAG, "page=$pageUrl len=${html.length} xnConf=${"xnConf" in html} status=${XnhauAuth.parseStatus(html)}")
 
         val keys = listOf(
             "video_alt_url2" to "video_alt_url2_text", // 1080p (khách: ?login -> bị lọc)
